@@ -475,10 +475,37 @@ def parse_xfinity_page(content):
     return freqs, _find_uptime(page_text)
 
 
-def _looks_like_login_page(text):
+def _is_app_only_page(text):
+    """ True for the notice some gateways serve instead of a login form:
+        'To manage your gateway settings ... please download the Xfinity
+        app.'
+    """
     lower = text.lower()
-    return (('type="password"' in lower or "type='password'" in lower or
-             'check.jst' in lower) and 'codewords' not in lower)
+    return ('to manage your gateway settings' in lower and
+            'type="password"' not in lower and
+            "type='password'" not in lower)
+
+
+def _looks_like_login_page(text):
+    """ True for anything the gateway sends when we aren't logged in: the
+        login form, the app-only notice, or (what network_setup.jst itself
+        returns) a tiny page that is only a script saying
+        alert("Access Denied!") and sending the browser to index.jst.
+    """
+    lower = text.lower()
+    if 'codewords' in lower:
+        return False
+    return ('type="password"' in lower or "type='password'" in lower or
+            'check.jst' in lower or 'access denied' in lower or
+            _is_app_only_page(text))
+
+
+def _alert_text(text):
+    """ The message of the page's alert("...") or alert($.i18n("...")), or
+        None.  check.jst answers a refused login with one of these.
+    """
+    match = re.search(r'''alert\(\s*(?:\$\.i18n\(\s*)?(["'])(.*?)\1''', text)
+    return match.group(2) if match else None
 
 
 class XfinityGateway:
@@ -496,6 +523,9 @@ class XfinityGateway:
         self.verify = verify
         self.timeout = timeout
         self.session = requests.Session()
+        self.login_reply = None
+        self.app_only = False
+        self.login_redirected = False
 
     def _get(self, path):
         return self.session.get(self.base_url + path, timeout=self.timeout,
@@ -505,13 +535,38 @@ class XfinityGateway:
         # The first page load hands out the session cookie and, on firmware
         # that uses CSRF protection, a csrfp_token cookie that must be
         # posted back with the form.
-        self._get('/')
+        front = self._get('/')
         form = {'username': self.user, 'password': self.password}
         token = self.session.cookies.get('csrfp_token')
         if token:
             form['csrfp_token'] = token
-        self.session.post(self.base_url + '/check.jst', data=form,
-                          timeout=self.timeout, verify=self.verify)
+        reply = self.session.post(self.base_url + '/check.jst', data=form,
+                                  timeout=self.timeout, verify=self.verify)
+        # Kept to explain the failure if the status page is still refused
+        self.login_reply = _alert_text(reply.text)
+        self.app_only = _is_app_only_page(front.text)
+        # An accepted login is redirected to the gateway's home page
+        self.login_redirected = any(
+            'at_a_glance' in r.headers.get('Location', '')
+            for r in reply.history)
+        logger.debug(f'Login: HTTP {reply.status_code}, gateway message '
+                     f'{self.login_reply!r}, app-only front page: '
+                     f'{self.app_only}, cookies: '
+                     f'{sorted(self.session.cookies.keys())}')
+
+    def _refusal(self):
+        """ Why the status page is still refused after logging in """
+        said = (f' (it said "{self.login_reply}")' if self.login_reply
+                else '')
+        if self.app_only:
+            return ('The gateway ' +
+                    ('seemed to accept the password but still denied its '
+                     'status page' if self.login_redirected else
+                     'refused the login') + said + '. Its web page has no '
+                    'login form, only a notice to use the Xfinity app, so '
+                    'its local admin page is probably turned off')
+        return ('The gateway did not accept the user name and password' +
+                said + '. Check the password file')
 
     def status_page(self):
         """ The raw network_setup.jst page, logging in if needed """
@@ -521,8 +576,7 @@ class XfinityGateway:
             self.login()
             page = self._get('/network_setup.jst')
             if _looks_like_login_page(page.text):
-                raise LoginError('The gateway did not accept the user name '
-                                 'and password')
+                raise LoginError(self._refusal())
         page.raise_for_status()
         return page.content
 
@@ -828,7 +882,7 @@ if __name__ == "__main__":
                         save_page=args.save_page)
         except LoginError as err:
             # Don't hammer the gateway with a bad password; it may lock out
-            logger.critical(f'{err}. Check the password file.')
+            logger.critical(f'{err}.')
             if args.once:
                 sys.exit(1)
             sleep(max(args.interval, 900))

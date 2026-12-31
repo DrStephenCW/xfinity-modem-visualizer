@@ -128,3 +128,68 @@ def test_error_message_says_javascript():
             b'<div id="cw">CM Error Codewords</div></body></html>')
     with pytest.raises(ValueError, match='JavaScript'):
         ModemCheck.parse_xfinity_page(page)
+
+
+# What a real gateway returned for network_setup.jst when not logged in
+ACCESS_DENIED = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">\n'
+    '<script type="text/javascript">alert("Access Denied!"); '
+    'location.href="../index.jst";</script>\n')
+# The notice the same gateway's front page shows instead of a login form
+APP_ONLY = (
+    '<h3><span>To manage your gateway settings and other features, '
+    'please download the</span> <span>Xfinity</span><span> app.</span></h3>')
+
+
+def test_access_denied_script_means_not_logged_in():
+    assert ModemCheck._looks_like_login_page(ACCESS_DENIED)
+    assert ModemCheck._alert_text(ACCESS_DENIED) == 'Access Denied!'
+
+
+def test_alert_text_reads_translated_messages():
+    page = '<script>alert($.i18n("Access level is none!"));</script>'
+    assert ModemCheck._alert_text(page) == 'Access level is none!'
+    assert ModemCheck._alert_text('<p>no script</p>') is None
+
+
+def test_app_only_notice_is_told_apart_from_login_form():
+    assert ModemCheck._is_app_only_page(APP_ONLY)
+    assert ModemCheck._looks_like_login_page(APP_ONLY)
+    assert not ModemCheck._is_app_only_page(
+        fixture('xfinity_login_sample.html').decode())
+
+
+class _Reply:
+    ok = True
+    status_code = 200
+
+    def __init__(self, text, history=(), location=None):
+        self.text = text
+        self.history = list(history)
+        self.headers = {'Location': location} if location else {}
+
+
+@pytest.mark.parametrize('history,expected', [
+    ([_Reply('', location='at_a_glance.jst')],
+     'seemed to accept the password'),
+    ([], 'refused the login'),
+])
+def test_denied_page_logs_in_once_then_explains(monkeypatch, history,
+                                                expected):
+    gateway = ModemCheck.XfinityGateway('secret')
+    posts = []
+
+    def get(url, **kwargs):
+        return _Reply(APP_ONLY if url.endswith('/') else ACCESS_DENIED)
+
+    def post(url, **kwargs):
+        posts.append(url)
+        return _Reply(ACCESS_DENIED, history)
+
+    monkeypatch.setattr(gateway.session, 'get', get)
+    monkeypatch.setattr(gateway.session, 'post', post)
+    with pytest.raises(ModemCheck.LoginError, match=expected) as err:
+        gateway.status_page()
+    assert posts == ['http://10.0.0.1/check.jst']
+    assert 'Xfinity app' in str(err.value)
+    assert 'secret' not in str(err.value)

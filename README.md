@@ -6,6 +6,16 @@ happened, so a flaky cable line shows up as a picture instead of a
 since-the-last-reboot total.  The original Netgear CM1150V support still
 works.
 
+> **Status, December 2026: the Xfinity part does not work, because Xfinity
+> has disabled access to the gateway's local admin pages.**  On the real
+> gateway this was tried on, http://10.0.0.1 no longer has a login form, only
+> a notice to download the Xfinity app.  The gateway appears to accept the
+> admin password, then answers "Access Denied!" for every page tried,
+> including the one with the channel and error tables.  There is nothing for
+> the script to read.  The code is kept in case access comes back, or for a
+> gateway that still shows the login form.  To see these numbers, use your
+> own modem, such as the Netgear CM1150V that ModemCheck was written for.
+
 ## Credit
 
 This project is a fork of
@@ -41,6 +51,9 @@ channel is included.
 
 ### Which gateways
 
+This table is what was expected from the gateways' web pages before the
+access problem described at the top of this file turned up.
+
 | Gateway | Models | Expected to work |
 |---|---|---|
 | XB6 | Arris TG3482G, Technicolor CGM4140COM | yes, same RDK-B web pages |
@@ -48,8 +61,8 @@ channel is included.
 | XB8 | Technicolor CGM4981COM | yes, but some firmware leaves the tables blank unless the gateway is in bridge mode |
 
 Rogers, Cox, Shaw and Videotron use the same RDK-B gateways and should
-work too.  None of these has been run against a real gateway yet; the
-parser is tested against constructed sample pages in `tests/fixtures/`.
+work too.  The one real gateway tried so far denied access, so the parser
+has only been tested against constructed sample pages in `tests/fixtures/`.
 
 Things the gateways do that the script handles:
 
