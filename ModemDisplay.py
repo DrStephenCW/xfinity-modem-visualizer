@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 #
-# ModemDisplay.py - A simple script to monitor a Netgear CM1150V Cable Modem.
-#                   It depends on ModemCheck.py to do most of the work before
-#                   This is ever called.
-#                   It may or may not work for other Netgear Cable Modems.
+# ModemDisplay.py - A simple script to chart the errors that ModemCheck.py
+#                   found on a Netgear CM1150V Cable Modem or an Xfinity
+#                   gateway.  It depends on ModemCheck.py to do most of the
+#                   work before this is ever called.
 #
 # Copyright (c) 2020 Howard Holm
 #
@@ -47,7 +47,8 @@ def ISO_time(epochtime):
     return strftime('%Y-%m-%dT%H:%M:%SZ', gmtime(epochtime))
 
 
-def display_stats(datafile_name, outfile_name=None):
+def display_stats(datafile_name, outfile_name=None,
+                  title='Cable Modem Packet Errors'):
     """ Read the modem stats from datafile and produce an HTML chart
     """
 
@@ -82,13 +83,13 @@ def display_stats(datafile_name, outfile_name=None):
                         f'{data_points[freq][index]} {err_type} Errors')
         fig.add_trace(go.Scattergl(
             x=X, y=Y, name=err_type, text=T, marker_size=S))
-        max_size = max(max_size, max(S))
+        max_size = max(max_size, max(S, default=0))
 
     fig.update_traces(
         mode='markers',
         marker=dict(
             sizemode='area',
-            sizeref=2.*max_size/(50**2),
+            sizeref=2.*max(max_size, 1)/(50**2),
             sizemin=3)
     )
 
@@ -100,7 +101,7 @@ def display_stats(datafile_name, outfile_name=None):
                                   ),
                       xaxis=dict(type='date', title='Date/Time (in UTC)'),
                       yaxis_title='Frequency (in Hz)',
-                      title="CM1150V Packet Errors")
+                      title=title)
     if outfile_name is None:
         fig.show()
     else:
@@ -109,7 +110,8 @@ def display_stats(datafile_name, outfile_name=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="What this script does",
+        description=('Chart the errors that ModemCheck.py saved in its '
+                     'data file'),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument('-q', '--quiet', action='store_true',
                         default=None, help='display only critical errors')
@@ -123,6 +125,8 @@ if __name__ == "__main__":
                         default='ModemData.json')
     parser.add_argument('-o', '--outfile', nargs="*",
                         help='output file for HTML display')
+    parser.add_argument('-t', '--title', default='Cable Modem Packet Errors',
+                        help='chart title, e.g. "XB7 Packet Errors"')
     args = parser.parse_args()
 
     # set up log destination and verbosity from the command line
@@ -167,12 +171,12 @@ if __name__ == "__main__":
     logger.addHandler(fh)
 
     if args.outfile is None:
-        display_stats(args.datafile)
+        display_stats(args.datafile, title=args.title)
     else:
         if len(args.outfile) > 1:
             parser.error('Only one output file is allowed.')
         if args.outfile == []:
             # Use a default file
-            display_stats(args.datafile, 'ModemDisplay.html')
+            display_stats(args.datafile, 'ModemDisplay.html', args.title)
         else:
-            display_stats(args.datafile, args.outfile[0])
+            display_stats(args.datafile, args.outfile[0], args.title)

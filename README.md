@@ -1,4 +1,160 @@
-# ModemCheck
+# Xfinity Modem Visualizer
+
+Logs the error counters of an Xfinity gateway (XB6, XB7, XB8) every few
+minutes and draws a chart of when and on which frequency the errors
+happened, so a flaky cable line shows up as a picture instead of a
+since-the-last-reboot total.  The original Netgear CM1150V support still
+works.
+
+## Credit
+
+This project is a fork of
+[ModemCheck by Howard Holm (hdholm)](https://github.com/hdholm/ModemCheck),
+which did all of the original work: the polling loop, the
+error-difference bookkeeping, the data file and the plotly chart.  His
+MIT license and copyright notice are kept as they were (see
+[LICENSE](LICENSE)).  The Xfinity gateway reader was added on top of his
+code.  His original README follows the Xfinity section below.
+
+## Xfinity gateways
+
+### What it reads
+
+The gateway's admin site (the one you get at http://10.0.0.1 in a
+browser) has a page at `/network_setup.jst`
+(**Gateway > Connection > XFINITY Network**).  After logging in with the
+admin user name and password, that page shows three tables, laid out
+sideways with one column per channel:
+
+- **Downstream**: Channel ID, Lock Status, Frequency, SNR, Power Level,
+  Modulation
+- **Upstream**: Channel ID, Lock Status, Frequency, Symbol Rate, Power
+  Level, Modulation, Channel Type
+- **CM Error Codewords**: Unerrored, Correctable and Uncorrectable
+  Codewords per downstream channel
+
+`ModemCheck.py -m xfinity` logs in, reads that page, and records each
+locked downstream channel's correctable and uncorrectable counts by
+frequency, exactly as it does for the Netgear modem, so
+`ModemDisplay.py` charts both the same way.  The OFDM (DOCSIS 3.1)
+channel is included.
+
+### Which gateways
+
+| Gateway | Models | Expected to work |
+|---|---|---|
+| XB6 | Arris TG3482G, Technicolor CGM4140COM | yes, same RDK-B web pages |
+| XB7 | Technicolor CGM4331COM, CommScope TG4482A | yes, same RDK-B web pages |
+| XB8 | Technicolor CGM4981COM | yes, but some firmware leaves the tables blank unless the gateway is in bridge mode |
+
+Rogers, Cox, Shaw and Videotron use the same RDK-B gateways and should
+work too.  None of these has been run against a real gateway yet; the
+parser is tested against constructed sample pages in `tests/fixtures/`.
+
+Things the gateways do that the script handles:
+
+- Frequencies are shown as `477 MHz` for normal channels and as a bare
+  `693000000` for the OFDM channel; both become `477000000 Hz` style keys.
+- Some XB7 firmware repeats the OFDM channel's counters in the column of
+  the primary channel.  That column is skipped so errors aren't counted
+  twice.
+- The codeword counters are 32 bit and can wrap on a noisy channel; a
+  wrap is counted as a wrap, not as a reset.
+- If the page shows a "System Uptime" line it's used to spot reboots;
+  otherwise a reboot is spotted by the counters going backwards.
+- The login session is reused between polls.  A wrong password stops
+  the polling for 15 minutes at a time so the gateway isn't hammered.
+
+### Running it (Raspberry Pi OS / Debian / Ubuntu)
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/DrStephenCW/xfinity-modem-visualizer.git
+   ```
+
+2. Go into it:
+
+   ```bash
+   cd xfinity-modem-visualizer
+   ```
+
+3. Install the two libraries it needs (plotly is only for the chart):
+
+   ```bash
+   sudo apt install python3-requests python3-plotly
+   ```
+
+4. Put the gateway's admin password in a file by itself, on one line:
+
+   ```bash
+   nano ~/.xfinity-password
+   ```
+
+5. Make that file readable only by you:
+
+   ```bash
+   chmod 600 ~/.xfinity-password
+   ```
+
+6. Poll the gateway once, with full logging, keeping a copy of the page:
+
+   ```bash
+   python3 ModemCheck.py -m xfinity -p ~/.xfinity-password -d ModemData.json --once -vvv --save-page network_setup.html
+   ```
+
+   The last lines should say `Data refreshed System Time`.  If it says
+   the gateway did not accept the password, check the file from step 4.
+
+7. If step 6 fails with an HTTPS or redirect error, the gateway only
+   serves HTTPS with its own certificate.  Run it this way instead:
+
+   ```bash
+   python3 ModemCheck.py -m xfinity --url https://10.0.0.1 --insecure -p ~/.xfinity-password -d ModemData.json --once -vvv --save-page network_setup.html
+   ```
+
+8. Leave it polling every 5 minutes (Ctrl+C to stop):
+
+   ```bash
+   python3 ModemCheck.py -m xfinity -p ~/.xfinity-password -d ModemData.json -l ModemCheck.log -vv
+   ```
+
+9. Draw the chart (any time, while step 8 keeps running):
+
+   ```bash
+   python3 ModemDisplay.py -d ModemData.json -o xfinity-errors.html -t "Xfinity Packet Errors"
+   ```
+
+10. Open `xfinity-errors.html` in a browser.  It needs the
+    `plotly.min.js` file written next to it.
+
+To run it as a service instead of step 8, use `ModemCheck-xfinity.service`
+the same way as the Netgear steps below (it expects the script in
+`/usr/local/lib/ModemCheck/` and the password in
+`/usr/local/lib/ModemCheck/ModemPassword`).
+
+### Reaching the gateway
+
+The script has to run on a computer that can open the gateway's admin
+page.  Check that first in a browser on the same network.  If your own
+router sits behind the gateway (gateway in bridge mode), http://10.0.0.1
+may not answer; try http://192.168.100.1 and pass it with `--url`.
+
+### If the numbers look wrong
+
+The parser was written from public descriptions of the page, not from a
+capture of a real one.  If step 6 says it couldn't read the status page,
+or the channels look wrong, the saved `network_setup.html` is what's
+needed to fix it.  It may contain your gateway's MAC and IP addresses,
+so look it over before posting it anywhere public.
+
+### Tests
+
+```bash
+python3 -m pytest
+```
+
+## Original README (ModemCheck by Howard Holm)
 Simple python scripts to monitor a Netgear CM1150V Cable
 Modem. They may or may not work for other Netgear Cable Modems.
 
@@ -12,7 +168,7 @@ spend much more time on this unless circumstances change.  For the
 record, since I created this my network performance has been great
 so there's very little for it to do.
 
-## Use and Installation
+### Use and Installation
 
 If you have a compatible modem you can query it and display the results
 with ModemCheck.py and ModemDisplay.py fire them up with --help
@@ -43,9 +199,9 @@ the password to the modem.  Make sure permissions are restrictive with
 6. `systemctl enable ModemCheck`
 7. `systemctl start ModemCheck`
 
-## How the Sausage Gets Made: A Tale of Comcast, Netgear, and Python Hackery.
+### How the Sausage Gets Made: A Tale of Comcast, Netgear, and Python Hackery.
 
-## Backstory
+### Backstory
 
 I have a
 [Netgear CM1150V Cable Modem](https://www.netgear.com/home/products/networking/cable-modems-routers/CM1150V.aspx)
@@ -94,7 +250,7 @@ controlled by the cable company.  All this just to provide some background
 that maybe I should have expected this journey to be less
 straightforward than expected.
 
-### We'll Call it an Opportunity
+#### We'll Call it an Opportunity
 
 I have, from time to time, participated in teaching a Python class for
 beginners.  It's mostly geared toward getting people to the point
