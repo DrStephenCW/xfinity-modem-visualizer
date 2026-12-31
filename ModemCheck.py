@@ -569,7 +569,7 @@ def update_stats(freqs, sys_time, uptime, datafile_name, counter_wrap=None):
     if not prev_run:
         try:
             # Check to see if we have saved stats stored on disk
-            with open(datafile_name) as f:
+            with open(datafile_name, encoding='utf-8') as f:
                 (prev_run, running_data, prev_boot, prev_uptime) = json.load(f)
                 logger.debug(f'Recovered Prev_run dict: {prev_run}')
                 logger.debug(f'Recovered Running dict: {running_data}')
@@ -655,7 +655,7 @@ def update_stats(freqs, sys_time, uptime, datafile_name, counter_wrap=None):
     prev_run = copy.deepcopy(freqs)
     prev_boot = boot_time
     prev_uptime = uptime
-    with open(datafile_name, 'w') as f:
+    with open(datafile_name, 'w', encoding='utf-8') as f:
         json.dump((prev_run, running_data, boot_time, uptime), f)
     logger.debug(f'Data refreshed Boot Time ({boot_time}) ' +
                  f'{ISO_time(boot_time)}')
@@ -664,6 +664,21 @@ def update_stats(freqs, sys_time, uptime, datafile_name, counter_wrap=None):
     logger.info(f'Data refreshed System Time ({sys_time}) ' +
                 f'{ISO_time(sys_time)}')
     return new_data
+
+
+def read_password(file_name):
+    """ The first line of the password file, without its line ending.
+        Copes with files written on Windows: CRLF line endings, a UTF-8
+        byte order mark (Notepad) or UTF-16 (PowerShell's > and Out-File).
+    """
+    with open(file_name, 'rb') as pf:
+        raw = pf.read()
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        text = raw.decode('utf-16')
+    else:
+        text = raw.decode('utf-8-sig')
+    lines = text.splitlines()
+    return lines[0] if lines else ''
 
 
 def fetch_stats(password, user='admin', datafile_name='modem_stats.json',
@@ -766,8 +781,7 @@ if __name__ == "__main__":
 
     # Get the modem password
     if args.passfile:
-        with open(args.passfile) as pf:
-            modem_password = pf.readline().rstrip('\n')
+        modem_password = read_password(args.passfile)
     else:
         modem_password = getpass.getpass('Modem Password: ')
 

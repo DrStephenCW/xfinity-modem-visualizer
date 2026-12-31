@@ -65,7 +65,7 @@ Things the gateways do that the script handles:
 - The login session is reused between polls.  A wrong password stops
   the polling for 15 minutes at a time so the gateway isn't hammered.
 
-### Running it (Raspberry Pi OS / Debian / Ubuntu)
+### Running it on Linux (Raspberry Pi OS / Debian / Ubuntu)
 
 1. Clone the repository:
 
@@ -128,7 +128,67 @@ Things the gateways do that the script handles:
 10. Open `xfinity-errors.html` in a browser.  It needs the
     `plotly.min.js` file written next to it.
 
-To run it as a service instead of step 8, use `ModemCheck-xfinity.service`
+### Running it on Windows (PowerShell)
+
+1. Clone the repository:
+
+   ```powershell
+   git clone https://github.com/DrStephenCW/xfinity-modem-visualizer.git
+   ```
+
+2. Go into it:
+
+   ```powershell
+   cd xfinity-modem-visualizer
+   ```
+
+3. Install the two libraries it needs (plotly is only for the chart):
+
+   ```powershell
+   py -m pip install requests plotly
+   ```
+
+4. Put the gateway's admin password in a file by itself, on one line
+   (Notepad offers to create the file; say yes, type the password, save):
+
+   ```powershell
+   notepad $HOME\.xfinity-password
+   ```
+
+5. Poll the gateway once, with full logging, keeping a copy of the page:
+
+   ```powershell
+   py ModemCheck.py -m xfinity -p $HOME\.xfinity-password -d ModemData.json --once -vvv --save-page network_setup.html
+   ```
+
+6. If step 5 fails with an HTTPS or redirect error, run it this way:
+
+   ```powershell
+   py ModemCheck.py -m xfinity --url https://10.0.0.1 --insecure -p $HOME\.xfinity-password -d ModemData.json --once -vvv --save-page network_setup.html
+   ```
+
+7. Leave it polling every 5 minutes (Ctrl+C to stop):
+
+   ```powershell
+   py ModemCheck.py -m xfinity -p $HOME\.xfinity-password -d ModemData.json -l ModemCheck.log -vv
+   ```
+
+8. In a second PowerShell window, in the same folder, draw the chart:
+
+   ```powershell
+   py ModemDisplay.py -d ModemData.json -o xfinity-errors.html -t "Xfinity Packet Errors"
+   ```
+
+9. Open the chart in your browser:
+
+   ```powershell
+   Invoke-Item xfinity-errors.html
+   ```
+
+The password file can be saved from Notepad (with or without a byte order
+mark) or written with PowerShell's `>`; either is read correctly.
+
+On Linux, to run it as a service instead of step 8 of the Linux steps, use `ModemCheck-xfinity.service`
 the same way as the Netgear steps below (it expects the script in
 `/usr/local/lib/ModemCheck/` and the password in
 `/usr/local/lib/ModemCheck/ModemPassword`).

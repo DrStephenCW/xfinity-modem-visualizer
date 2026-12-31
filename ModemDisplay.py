@@ -58,7 +58,7 @@ def display_stats(datafile_name, outfile_name=None,
     running_data = {}
 
     # Get saved stats stored on disk
-    with open(datafile_name) as f:
+    with open(datafile_name, encoding='utf-8') as f:
         (prev_run, running_data, prev_boot, prev_uptime) = json.load(f)
         logger.debug(f'Recovered Prev_run dict: {prev_run}')
         logger.debug(f'Recovered Running dict: {running_data}')
