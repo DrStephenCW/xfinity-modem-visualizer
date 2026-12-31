@@ -1,0 +1,14 @@
+[Unit]
+Description=Error counter logging for an Xfinity gateway
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=30
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=5
+ExecStart=/usr/bin/python3 /usr/local/lib/ModemCheck/ModemCheck.py -m xfinity -l /var/log/ModemCheck/ModemCheck.log -vv -q -p /usr/local/lib/ModemCheck/ModemPassword -d /var/log/ModemCheck/ModemData.json
+
+[Install]
+WantedBy=multi-user.target
