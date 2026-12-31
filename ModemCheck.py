@@ -346,6 +346,39 @@ def _value(rows, label, col):
     return values[col] if col < len(values) else ''
 
 
+def describe_page(content, grabber, page_text):
+    """ A one-line description of a page the parser couldn't use, to tell
+        a login page, a page filled in by JavaScript, blank tables and a
+        different layout apart.
+    """
+    lower = content.lower()
+    title = re.search(r'<title[^>]*>(.*?)</title>', content,
+                      re.IGNORECASE | re.DOTALL)
+    labels = []
+    for table in grabber.tables:
+        labels.extend(_label(row[0]) for row in table if row and row[0])
+    hints = []
+    if 'type="password"' in lower or "type='password'" in lower:
+        hints.append('it has a password box, so it looks like the login '
+                     'page (check the password, or that check.jst is the '
+                     'login form on this firmware)')
+    if 'codewords' in lower and not grabber.tables:
+        hints.append('it mentions codewords but has no tables, so the '
+                     'numbers may be filled in by JavaScript')
+    elif grabber.tables and not any(_count(c) for t in grabber.tables
+                                    for r in t for c in r[1:]):
+        hints.append('its tables have no numbers in them (some XB8 '
+                     'firmware only fills them in bridge mode)')
+    if 'downstream' not in page_text.lower():
+        hints.append('the word Downstream is not on it')
+    return (f'Page: {len(content)} characters, title '
+            f'{" ".join(title.group(1).split()) if title else "none"!r}, '
+            f'{len(grabber.tables)} tables, row labels '
+            f'{labels[:12]}. ' + ('; '.join(hints) if hints else
+                                  'Layout not recognised') + '.' +
+            ' The saved page (--save-page) shows what the gateway sent.')
+
+
 def parse_xfinity_page(content):
     """ Parse the Xfinity gateway's network_setup.jst page.
 
@@ -382,9 +415,11 @@ def parse_xfinity_page(content):
                 'uncorrectable codewords' in rows):
             codewords = rows
     if downstream is None:
-        raise ValueError('No downstream channel table found on the page')
+        raise ValueError('No downstream channel table found on the page. ' +
+                         describe_page(content, grabber, page_text))
     if codewords is None:
-        raise ValueError('No codeword (error) table found on the page')
+        raise ValueError('No codeword (error) table found on the page. ' +
+                         describe_page(content, grabber, page_text))
 
     ds_rows, snr_label = downstream
     power_label = next(k for k in ds_rows if k.startswith('power'))

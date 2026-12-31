@@ -116,3 +116,15 @@ def test_frequency_key(text, expected):
 ])
 def test_parse_uptime(text, expected):
     assert ModemCheck._parse_uptime(text) == expected
+
+
+def test_error_message_says_login_page():
+    with pytest.raises(ValueError, match='login page'):
+        ModemCheck.parse_xfinity_page(fixture('xfinity_login_sample.html'))
+
+
+def test_error_message_says_javascript():
+    page = (b'<html><body><div>Downstream</div>'
+            b'<div id="cw">CM Error Codewords</div></body></html>')
+    with pytest.raises(ValueError, match='JavaScript'):
+        ModemCheck.parse_xfinity_page(page)
